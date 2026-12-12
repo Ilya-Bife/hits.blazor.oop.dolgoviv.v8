@@ -1,0 +1,174 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@using System.Security.Claims
+@using hits.blazor.oop.dolgoviv.v8.Models
+@using hits.blazor.oop.dolgoviv.v8.Services
+@inject StoreService Store
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Магазин одежды</PageTitle>
+
+<h3>Каталог и корзина</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input type="text" class="form-control" placeholder="Поиск по названию или размеру..."
+               @bind="searchText" @bind:event="oninput" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="selectedCategoryId">
+            <option value="0">Все категории</option>
+            @foreach (Category category in Store.GetCategories())
+            {
+                <option value="@category.Id">@category.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="selectedSizeFilter">
+            <option value="">Все размеры</option>
+            @foreach (string sizeOption in Store.GetAllSizes())
+            {
+                <option value="@sizeOption">@sizeOption</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="priceSortOrder">
+            <option value="asc">Цена: дешевле — дороже</option>
+            <option value="desc">Цена: дороже — дешевле</option>
+        </select>
+    </div>
+</div>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Название</th>
+            <th>Категория</th>
+            <th>Размер</th>
+            <th>Цена</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (Product product in Store.SearchProducts(searchText, selectedCategoryId, selectedSizeFilter, priceSortOrder == "desc"))
+        {
+            Product currentProduct = product;
+            <tr>
+                <td>@currentProduct.Name</td>
+                <td>@(currentProduct.Category != null ? currentProduct.Category.Name : "-")</td>
+                <td>@currentProduct.Size</td>
+                <td>@currentProduct.Price.ToString("0") ₽</td>
+                <td>
+                    <button type="button" class="btn btn-primary btn-sm"
+                            @onclick="EventCallback.Factory.Create(this, delegate (MouseEventArgs _) { HandleAdd(currentProduct); })">
+                        В корзину
+                    </button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<hr />
+
+<h4>Корзина</h4>
+
+@if (Store.GetCart().Count == 0)
+{
+    <p>Корзина пуста.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Товар</th>
+                <th>Кол-во</th>
+                <th>Сумма</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (CartItem item in Store.GetCart())
+            {
+                int productId = item.Product.Id;
+                <tr>
+                    <td>@item.Product.Name (@item.Product.Size)</td>
+                    <td>@item.Quantity</td>
+                    <td>@item.Subtotal.ToString("0") ₽</td>
+                    <td>
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                @onclick="EventCallback.Factory.Create(this, delegate (MouseEventArgs _) { Store.ChangeQuantity(productId, 1); })">
+                            +
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                @onclick="EventCallback.Factory.Create(this, delegate (MouseEventArgs _) { Store.ChangeQuantity(productId, -1); })">
+                            -
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <p><strong>Итого: @Store.GetCartTotal().ToString("0") ₽</strong></p>
+
+    <div class="mb-3" style="max-width: 320px;">
+        <input type="text" class="form-control mb-2" placeholder="Имя покупателя" @bind="customerName" />
+        <button type="button" class="btn btn-success" @onclick="HandleCheckoutAsync">Оформить заказ</button>
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(cartMessage))
+{
+    <div class="alert alert-secondary">@cartMessage</div>
+}
+
+@if (userOrders.Count > 0)
+{
+    <hr />
+    <h4>История заказов</h4>
+
+    @foreach (Order order in userOrders)
+    {
+        <div class="alert alert-info">
+            Заказ №@order.UserOrderNumber выполнен на сумму @order.Total.ToString("0") ₽.
+        </div>
+    }
+}
+
+@code {
+    private string searchText = string.Empty;
+    private int selectedCategoryId = 0;
+    private string selectedSizeFilter = string.Empty;
+    private string priceSortOrder = "asc";
+    private string customerName = string.Empty;
+    private string cartMessage = string.Empty;
+    private List<Order> userOrders = new List<Order>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userOrders = await Store.GetOrdersForUserAsync(authState.User);
+    }
+
+    private void HandleAdd(Product product)
+    {
+        Store.AddToCart(product);
+        cartMessage = $"Добавлено: {product.Name} ({product.Size}).";
+    }
+
+    private async Task HandleCheckoutAsync()
+    {
+        AuthenticationState authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        Order? order = await Store.CreateOrderAsync(authState.User, customerName);
+        if (order != null)
+        {
+            cartMessage = string.Empty;
+            customerName = string.Empty;
+            userOrders = await Store.GetOrdersForUserAsync(authState.User);
+        }
+    }
+}

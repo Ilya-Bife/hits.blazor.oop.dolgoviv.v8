@@ -1,0 +1,67 @@
+﻿@page "/orders"
+@rendermode InteractiveServer
+@using hits.blazor.oop.dolgoviv.v8.Models
+@using hits.blazor.oop.dolgoviv.v8.Services
+@inject StoreService Store
+
+<PageTitle>Заказы</PageTitle>
+
+<h3>История и обработка заказов</h3>
+
+@if (orders.Count == 0)
+{
+    <p>Заказов пока нет.</p>
+}
+else
+{
+    @foreach (Order order in orders)
+    {
+        int orderId = order.Id;
+        int displayNumber = order.UserOrderNumber > 0 ? order.UserOrderNumber : order.Id;
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5>Заказ №@displayNumber — @order.CustomerName</h5>
+                <p class="text-muted mb-2">
+                    Дата: @order.CreatedAt.ToString("dd.MM.yyyy HH:mm") | Итого: @order.Total ₽
+                </p>
+
+                <div class="mb-2" style="max-width: 240px;">
+                    <label class="form-label">Статус</label>
+                    <select class="form-select" value="@order.Status"
+                            @onchange="EventCallback.Factory.Create<ChangeEventArgs>(this, delegate (ChangeEventArgs args) { HandleStatusChangeAsync(orderId, args.Value); })">
+                        @foreach (OrderStatus status in Enum.GetValues<OrderStatus>())
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </div>
+
+                <ul class="mb-0">
+                    @foreach (OrderItem item in order.Items)
+                    {
+                        <li>@item.ProductName (@item.Size) × @item.Quantity = @item.LineTotal ₽</li>
+                    }
+                </ul>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<Order> orders = new List<Order>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        orders = await Store.GetAllOrdersAsync();
+    }
+
+    private async Task HandleStatusChangeAsync(int orderId, object? rawValue)
+    {
+        string? text = rawValue?.ToString();
+        if (!string.IsNullOrEmpty(text) && Enum.TryParse<OrderStatus>(text, out OrderStatus parsed))
+        {
+            await Store.UpdateOrderStatusAsync(orderId, parsed);
+            orders = await Store.GetAllOrdersAsync();
+        }
+    }
+}
